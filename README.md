@@ -1,0 +1,100 @@
+# Quartzose
+
+**A programmatic AI platform for enterprise documents** — retrieval-augmented
+generation over contracts, filings, and policies, built the way you'd want to
+deploy it inside an organization: API-first, model-agnostic, security-guarded,
+and honest about what it knows.
+
+![Quartzose architecture](assets/hero.jpg)
+
+## What it is
+
+Quartzose answers questions over a private document corpus with grounded,
+cited answers — and treats the hard questions of applied AI as *engineering
+decisions*, not vibes:
+
+- **How much agency should retrieval have?** A three-position mode dial
+  (`classic` / `agentic` / `auto`), because the right answer depends on the
+  question — and the platform routes per question instead of betting the farm
+  on one strategy.
+- **Which models?** Every model slot — generator, embedder, reranker,
+  extractor, judge — sits behind a config seam. Run fully local on open
+  weights, fully hosted on frontier APIs, or mix per slot. Nothing is
+  hard-wired to a vendor.
+- **Can you trust the answer?** Input/output guardrails, verbatim-quote
+  verification on extracted facts, citations on every answer, and an
+  evaluation harness that attributes failures to the pipeline stage that
+  caused them.
+
+## Platform at a glance
+
+```mermaid
+flowchart TD
+    User([Users & internal apps]) -->|REST API / UI| BE["API service<br/>ten-stage query pipeline<br/>mode dial: classic | agentic | auto"]
+
+    BE --> QD[("Vector store<br/>hybrid index:<br/>dense + BM25 sparse")]
+    BE --> RD[("Cache & memory<br/>semantic cache,<br/>conversation state")]
+    BE --> PG[("System of record<br/>traces, feedback, audit,<br/>structured document facts")]
+
+    BE -->|generation + embeddings| LLM["Any OpenAI-compatible LLM<br/>local open weights ⇄ hosted API"]
+    BE -.->|optional| RR["Reranker<br/>local ONNX / GPU service / hosted API"]
+
+    classDef store fill:#eef,stroke:#88a
+    classDef model fill:#efe,stroke:#8a8
+    class QD,RD,PG store
+    class LLM,RR model
+```
+
+The whole stack is containerized and self-contained: the default profile runs
+on a laptop with zero cloud keys, and the same compose files scale up to a
+GPU-backed deployment by changing environment variables.
+
+## Why this design
+
+**Hybrid retrieval, because enterprise language is both.** Dense embeddings
+catch meaning; BM25 catches the exact tokens that matter in legal and
+financial text — ticker symbols, statute numbers, clause names. Reciprocal
+Rank Fusion merges the two without score-normalization gymnastics, and a
+pluggable cross-encoder reranker adds precision on top.
+
+**Corrective RAG, because retrieval lies confidently.** Retrieved passages
+are graded — do they actually *answer* the question? — before generation.
+Coverage gaps trigger targeted re-retrieval instead of a thin answer.
+
+**An agent where it earns its keep, not everywhere.** Agentic retrieval (a
+bounded tool loop over allowlisted, read-only tools) is powerful on
+comparison and synthesis questions and *counterproductive* on simple lookups
+— so an intent router decides per question. The agent is ~200 lines of
+explicit, auditable code. No framework.
+
+**Structure where similarity fails.** Some questions are `GROUP BY`s, not
+searches — "what's the governing law of *each* contract, and do they agree?"
+No ranked retriever answers that at any `top_k`. Quartzose extracts a
+structured facts layer at ingest (parties, dates, governing law, liability
+caps, survival clauses), each field backed by a **verbatim quote verified
+against the source** — so corpus-wide questions become a single structured
+read, and every cell in the answer carries its evidence.
+
+## Documentation
+
+| Doc | What's in it |
+|---|---|
+| [Architecture](docs/architecture.md) | The query pipeline, stage by stage |
+| [Project structure](docs/project-structure.md) | The reference repo layout — one folder per concern |
+| [Document understanding](docs/document-understanding.md) | Ingestion today + the table/vision-model strategy (Docling, olmOCR, agentic OCR) |
+| [Model strategy](docs/model-strategy.md) | Open-weight vs API, slot by slot |
+| [Evaluation](docs/evaluation.md) | How the platform measures itself without fooling you |
+| [Security & governance](docs/security.md) | Guardrails, the agent contract, audit |
+| [Roadmap](docs/roadmap.md) | What's in flight and how each item gates itself |
+
+Diagram sources (editable): [assets/](assets/) — Excalidraw files for the
+architecture and ingestion pipeline.
+
+## Status
+
+Quartzose is an active build. The core platform — hybrid retrieval, the mode
+dial, guardrails, evaluation harness, containerized deployment — is running
+today. The [roadmap](docs/roadmap.md) items (table-aware ingestion via
+vision-language extraction, the structured facts layer's rollout gate, GPU
+serving profile) are designed and sequenced, each behind a measurable gate:
+**a capability ships when it wins its eval, not when its code compiles.**
