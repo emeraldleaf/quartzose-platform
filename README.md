@@ -84,6 +84,7 @@ read, and every cell in the answer carries its evidence.
 | [Document understanding](docs/document-understanding.md) | Ingestion today + the table/vision-model strategy (Docling, olmOCR, agentic OCR) |
 | [Model strategy](docs/model-strategy.md) | Open-weight vs API, slot by slot |
 | [AI engineering method](docs/ai-engineering-method.md) | The techniques, the working rules, and the AI-assisted build discipline |
+| [Design provenance](docs/design-provenance.md) | The experiments behind each decision — including the ones that failed |
 | [Evaluation](docs/evaluation.md) | How the platform measures itself without fooling you |
 | [Security & governance](docs/security.md) | Guardrails, the agent contract, audit |
 | [Roadmap](docs/roadmap.md) | What's in flight and how each item gates itself |
