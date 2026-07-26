@@ -61,54 +61,213 @@ as no number.
 
 ---
 
-## Part 2 — How the platform is built (AI-assisted development)
+## Part 2 — How the platform is built: the encoding loop
+
+Agentic coding tools are a gamble. Sometimes the code is great; sometimes
+the agent drifts — refactors what you didn't touch, makes architectural
+decisions silently, adds abstractions nobody asked for. You don't know which
+run you're going to get, and that non-determinism is the central problem.
+
+I nearly adopted a spec-driven harness. The pitch is clean: write a spec,
+derive a plan, decompose into tasks. But most of what I care about isn't
+per-feature prose — it's fifteen years of accumulated technique and
+architectural judgment, and that doesn't transfer through a per-feature spec.
+It transfers by being **encoded into the instruction stack the agent loads
+every time it touches the codebase.**
+
+> **"A harness runs a method. Someone else's harness runs someone else's
+> method. I needed a harness that runs mine."**
+
+The method is a loop. The trigger varies — planning a feature, finding a bug
+that reveals a missing rule, fixing a regression, auditing for a pattern. The
+response is always the same:
+
+> **Encode (smallest surface) → promote down the spectrum.**
+
+"Encode" is deliberate, and it is not "the AI writes docs." It's **pressure**:
+surface drift, print the worklist, block merges when required artifacts don't
+match.
+
+### The five surfaces, ordered by enforcement strength
 
 ![The five configuration layers](../assets/engineering-method.png)
 
-The platform is developed with an AI coding agent, and that process is
-engineered with the same five-layer discipline you'd want around any agent
-that can modify a production repo. The layers, from ambient to enforced:
+| # | Surface | Character | What it costs |
+|---|---|---|---|
+| 1 | **Deep reference** — `docs/` + diagrams | Passive, read on demand | Nothing until read |
+| 2 | **Always-on canon** — the root instructions file | Passive but always loaded | **Every byte is cognitive overhead — lean it ruthlessly** |
+| 3 | **Procedure rituals** — skills, slash commands | Semi-active, user-invoked | Highest signal, slowest cycle |
+| 4 | **PR-review automation** — review config, reviewer agent | Active on every diff, non-blocking | Zero cost on unrelated files |
+| 5 | **Mechanical gates** — CI, tests, pre-commit hooks | Active and blocking | Expensive once, free forever |
 
-### Layer 1 — The project constitution
+Which collapse into **three tiers by enforcement strength, not by tool**:
+**Convention** (1–2) → **PR-time automation** (3–4) → **Mechanical gate** (5).
 
-A root instruction file every session loads: project layout (what to edit
-vs what is frozen), architecture principles, key commands, hardware
-context, and the critical rules that have burned time before. New sessions
-start with the project's accumulated judgment, not a blank slate.
+> **"Pick the smallest surface that holds the rule. Promote it down the
+> spectrum only as it earns its keep."**
+>
+> *"Most rules never make it past Tier 1, and that's fine — **promotion is
+> earned, not granted.**"*
 
-### Layer 2 — Topic rule files
+That trip down the spectrum is what compounds: a rule encoded once stays
+encoded, and eventually the build enforces what used to be a fifteen-minute
+PR-review conversation.
 
-Focused instruction files per operational area — environment setup,
-troubleshooting playbooks, code standards, provider switching, release
-workflow. Small, factual, and versioned with the repo.
+### One canon, two readers
 
-### Layer 3 — Skills (playbooks, not prompts)
+A subtlety that took a while to see: the canon has **more than one reader,
+and they want different shapes of the same content.**
 
-Multi-step operations that must be done *right* every time — restoring the
-GPU environment, deploying, re-indexing, syncing a release — are written
-as invocable playbooks. One command expands to the full step-by-step
-procedure with project-specific knowledge baked in. The result: 6–8-step
-operations execute correctly without re-explaining prior steps, every
-session, forever.
+| Reader | Wants | Format that fits |
+|---|---|---|
+| Human reviewing a PR | "What rule did I violate, and why does it exist?" | Prose, with paired *why* docs |
+| Agent mid-session | "Is there a rule constraining what I'm about to write?" | Structured frontmatter, queryable index |
+| Mechanical gate | "Run this exact check, fail this exact way" | Config + executable script |
 
-### Layer 4 — Hooks (enforcement, not convention)
+Markdown became the default because humans wrote these files for humans
+first, then agents started reading them and everyone shrugged. It works, but
+it hides three costs: **drift** (a rule paraphrased in five places drifts in
+five places, with no schema to keep them aligned), **lookup cost** (the whole
+file loads every session — there's no `WHERE tier = 3`), and **relationship
+blindness** (prose can say "see also," but nothing can join rules to find
+conflicts).
 
-Shell-script guards intercept the agent's file operations **before they
-execute**. Frozen artifacts (released snapshots, generated trees) are
-blocked at the tool-call level with an explanatory error; primary sources
-are allowed. This is the development-time mirror of the runtime defense
-harness: don't ask the agent to remember the rule — **gate the action**.
-A convention can be forgotten; an exit code cannot.
+And there's a third axis beyond format and reader: **load timing.** Always-on
+versus user-invoked versus path-scoped versus trigger-loaded. The
+trigger-loaded pattern — instructions that auto-fire when a keyword appears
+or an edited path matches — is the right escape valve when the always-on
+canon hits its size cap. A rule about one vulnerability class doesn't belong
+in every session's context; it belongs in the sessions touching those files.
 
-### Layer 5 — Memory (cross-session persistence)
+---
 
-Durable memory files carry what the repo can't: hardware quirks, past
-mistakes and their fixes, project state, where external resources live.
-The feedback memory is the interesting one — mistakes that cost hours get
-written down once and never repeated, which is precisely the property you
-want from an engineering organization, human or otherwise.
+## Part 3 — The sixth surface: an organizational knowledge layer
 
-### Why the symmetry matters
+![OKL — the org knowledge layer](../assets/okl-sixth-surface.png)
+
+All five surfaces share a limitation: **they are repo-local.** A lesson
+learned painfully in one project does not protect the next one. The knowledge
+existed — it just wasn't in front of whoever needed it, at the moment they
+needed it.
+
+That is what **`okl`** exists to fix, and it is the piece I'd point at first
+if someone asked what makes this method more than a tidy folder structure.
+
+> *"A team (or an AI agent) fixes a subtle bug, learns why it happened, and
+> writes a rule to prevent it. Weeks later, in a different file — or a
+> different repository — the same class of bug comes back, because the person
+> or agent doing the new work never saw that rule."*
+
+### The mechanism
+
+**Typed notes with a closed vocabulary** — Defect, Rule, Gate, Decision,
+Tombstone, Retraction, Claim, PriorArt, Vocabulary — linked by typed edges
+(`CATCHES`, `SUPERSEDES`, `RETRACTS`, `REFUTES`, `VERIFIED_ON`, `RECURS_IN`).
+A gate *catches* a defect; a decision *supersedes* an older one. The types
+are what make a lookup able to return "here's the bug, and here's the check
+that would have caught it."
+
+Each note carries **Symptom → Cause → Fix**, which is what makes a briefing
+actionable rather than informational — it leads with `FIX:` and `ARM:` lines
+rather than a wall of prose.
+
+**Two actions, and only two:**
+
+```bash
+# READ before you work — the load-bearing move
+okl check --task "add an endpoint that returns an order for the logged-in user"
+
+# RECORD after you learn
+okl record --type Defect --scope org --tags security \
+  --title   "Trusting a client-supplied price lets the client set it to anything" \
+  --symptom "a request body carries a price/amount/status/isAdmin field" \
+  --fix     "drop those fields from the request; compute them server-side"
+```
+
+### The design decisions that make it work
+
+**The read is automatic, not optional.** It runs as a PreToolUse hook before
+the agent's first edit. *"The value is entirely in the lesson being in front
+of you at the start — not in a database you could have searched."*
+
+**It fails closed.** If the shared layer is unreachable, the check **blocks**
+rather than returning an empty "nothing found":
+
+> *"A check that reports 'clean' while broken is worse than no check."*
+>
+> *"'No lessons apply' and 'I couldn't reach the lessons' look identical from
+> the outside, and only one of them is safe. **Silence is never reported as
+> safety.**"*
+
+That is the same principle as the eval harness refusing to print a score it
+can't stand behind — and it is not a coincidence, because it's the same
+lesson, recorded once.
+
+**Scope is the human curation step.** `org` propagates to every connected
+repo; `repo:<name>` never leaks into another project's check. A person
+chooses when recording, and that single decision is what keeps a shared store
+from filling with one project's noise. Orthogonally, **subject tags** answer
+*what it's about* while scope answers *who may see it* — a repo declares its
+interests at init, so a Python eval task isn't briefed on React lessons.
+Measured effect of interest filtering: **33 candidate notes → 20 relevant**,
+without losing a needed one.
+
+**Staleness demotes, never deletes.** A note records when it was last
+verified and for how long that's good; past that it shows as `STALE` rather
+than disappearing — *"deleting it would lose the record that it was ever
+true."*
+
+**Drift detection makes staleness mechanical.** `okl drift --gate` flags
+notes whose governed source files changed after the note was last verified,
+and exits non-zero in CI: **a stale rule is a rule nobody has re-checked.**
+
+Two further health signals worth naming, because they're the "not earning its
+cost" instinct applied to knowledge itself: `okl coverage` (ratio of encoded
+knowledge to code) and `okl metric` — **recurrence-after-arming**, which
+counts defect classes that came back in a repo where a catching gate existed
+but was never turned on. That is a metric about the *method*, not the code.
+
+### It is measured
+
+The original write-up of this loop ended on an honest gap: *"the improvement
+is observable but not yet quantified."* It has since been quantified, with a
+held-fixed A/B and a blind judge that was not the generating model:
+
+| Condition | Defect reproduction rate |
+|---|---|
+| Baseline, covered tasks | 50% |
+| **With the layer, covered tasks** | **6%** |
+| Baseline, tasks where it had already failed | 75% |
+| **With the layer, same tasks** | **8%** |
+| React-specific gap after seeding | **0%** |
+
+And the most useful finding is about the misses: **every remaining failure
+was a coverage gap** — a lesson that had never been recorded — which means
+**the check doubles as a detector for what the canon is missing.** That is
+the detector argument from [frameworks.md](frameworks.md) turned on the
+method itself: "lightest mechanism that holds" needs something that tells you
+when it stops holding, and here the mechanism reports its own blind spots.
+
+### The loop closes on this platform
+
+Quartzose contributes nine **org-scoped** eval-integrity notes to the shared
+layer — judge crashes reported as scores, judge-equals-generator mirrors,
+missing stage-attribution cross-tabs, unequal budgets between compared
+systems, and tools that silently returned nothing.
+
+Those are the lessons in [design-provenance.md](design-provenance.md), the
+ones that cost seven evaluation runs to learn. They are no longer a story
+about this project. They are typed notes that get read aloud to an agent
+before it starts any evaluation work **in any repository connected to the
+layer** — including repositories that don't exist yet.
+
+That is the whole argument for the sixth surface: the first five make a
+lesson durable within a repo; this one makes it durable across an
+organization. **A mistake gets paid for once.**
+
+---
+
+## Why the symmetry matters
 
 Note the shape: constitution ≈ contract, hooks ≈ the pre-execution gate,
 memory ≈ the audit trail, skills ≈ allowlisted tools. The
@@ -118,3 +277,17 @@ development environment practices it on itself. The method isn't "use AI to
 code faster." It's **run every agent — including the one building the
 system — inside an engineered harness with rules it cannot forget and
 actions it cannot take.**
+
+The symmetry runs deeper than the analogy, because the two harnesses share
+their most important rule. The runtime harness will not let a tool call
+proceed when the judging layer is unreachable; the knowledge layer will not
+report "no lessons apply" when it cannot reach the lessons; the eval harness
+will not print a quality score when too many cases failed. All three are the
+same sentence:
+
+> **Silence is not safety. A check that reports "clean" while broken is
+> worse than no check at all.**
+
+That rule was learned once, at real cost, and then encoded — in a hook, in a
+gate, in a harness, and in a typed note that will be read to the next agent
+before it writes its first line.

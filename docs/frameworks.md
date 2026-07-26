@@ -368,6 +368,34 @@ This framework is what the
 directly — constitution, rules, skills, hooks, memory are those five
 surfaces, and the hooks are the tier-3 promotion of rules that earned it.
 
+### The sixth surface
+
+All five surfaces are **repo-local**, which is a ceiling rather than a
+design: a lesson learned painfully in one project does nothing for the next
+one. The sixth surface is an **organizational knowledge layer** — typed
+notes (Defect, Rule, Gate, Decision, Tombstone, Retraction) carrying
+Symptom → Cause → Fix, linked by typed edges, scoped `org` or `repo:<name>`,
+and read **automatically before a task starts** rather than looked up if
+someone remembers.
+
+Three design choices carry the weight:
+
+- **The read is a hook, not a lookup.** *"The value is entirely in the lesson
+  being in front of you at the start — not in a database you could have
+  searched."*
+- **It fails closed.** *"'No lessons apply' and 'I couldn't reach the
+  lessons' look identical from the outside, and only one of them is safe."*
+- **Scope is the human curation step** — the single decision that keeps a
+  shared store from filling with one project's noise.
+
+And it closes the honest gap the original loop ended on (*"the improvement is
+observable but not yet quantified"*). Held-fixed A/B with a blind judge:
+defect reproduction **50% → 6%** on covered tasks, **75% → 8%** on tasks
+where the baseline had already failed. The finding I'd lead with is about the
+misses — **every remaining failure was a coverage gap**, so the check doubles
+as a detector for what the canon is missing. Which is §8's argument applied
+to itself: the mechanism reports its own blind spots.
+
 ---
 
 ## 10. Naming the costs precisely
