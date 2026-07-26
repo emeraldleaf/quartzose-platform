@@ -334,7 +334,7 @@ observation that AI coding agents are a new payer of the ceremony bill —
 
 ---
 
-## 9. The encoding loop
+## 9. The encoding loop — "AI that codes the way I want"
 
 How a method gets into a system rather than staying in someone's head.
 

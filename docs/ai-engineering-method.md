@@ -61,7 +61,7 @@ as no number.
 
 ---
 
-## Part 2 — How the platform is built: the encoding loop
+## Part 2 — The encoding loop: the system behind "AI that codes the way I want"
 
 Agentic coding tools are a gamble. Sometimes the code is great; sometimes
 the agent drifts — refactors what you didn't touch, makes architectural
@@ -78,15 +78,50 @@ every time it touches the codebase.**
 > **"A harness runs a method. Someone else's harness runs someone else's
 > method. I needed a harness that runs mine."**
 
-The method is a loop. The trigger varies — planning a feature, finding a bug
-that reveals a missing rule, fixing a regression, auditing for a pattern. The
-response is always the same:
+![The Encoding Loop](../assets/encoding-loop.jpg)
 
-> **Encode (smallest surface) → promote down the spectrum.**
+### The loop
+
+The trigger varies. The response never does.
+
+| Triggers | The response |
+|---|---|
+| Planning a feature (constraints up front) | |
+| A bug that reveals a missing rule | **1. Pick the smallest surface** |
+| Executing a new feature | **2. Encode the rule** — the smallest *durable* version |
+| Real-world drift | **3. Cross-reference the paraphrases** |
+| An audit for a pattern | **4. Promote down the spectrum** — as it earns it |
+
+Step 3 is the one I'd most easily have skipped and shouldn't have. **A rule
+paraphrased in five places drifts in five places.** Cross-referencing —
+pairing a doc with its diagram, keeping paraphrases greppable, linking the
+canon entry to the deep reference — is what keeps one rule from quietly
+becoming five slightly different rules.
+
+The loop is a **ratchet**: each turn tightens and **cannot slip back**.
+Compliance compounds because a rule encoded once stays encoded, and a rule
+promoted once doesn't get demoted by someone forgetting it existed.
 
 "Encode" is deliberate, and it is not "the AI writes docs." It's **pressure**:
 surface drift, print the worklist, block merges when required artifacts don't
 match.
+
+### Where the pressure lands — six stages
+
+The canon isn't applied once at planning time. It applies at every stage of
+the work, and each stage is a **different shape of pressure**:
+
+| Stage | Shape of pressure |
+|---|---|
+| **Plan** | Constraints stated before code exists |
+| **Edit** | Always-loaded canon in the agent's context |
+| **Build** | Compiler and analyzer rules |
+| **Test** | Unit, architecture, and integration tests |
+| **PR** | Review automation on the diff |
+| **Runtime** | Guards and gates in the running system |
+
+A rule that only exists at planning time is a suggestion. The same rule
+expressed at build and PR time is a constraint.
 
 ### The five surfaces, ordered by enforcement strength
 
@@ -112,6 +147,42 @@ Which collapse into **three tiers by enforcement strength, not by tool**:
 That trip down the spectrum is what compounds: a rule encoded once stays
 encoded, and eventually the build enforces what used to be a fifteen-minute
 PR-review conversation.
+
+### A rule at the bottom of the spectrum
+
+What "promoted to Tier 3" actually looks like — a known performance trap,
+caught mechanically, with no exceptions and no override:
+
+```yaml
+# .github/workflows/ci.yml — block sync-over-async
+- name: No sync-over-async in handlers
+  run: |
+    if grep -rE "\.Result|\.Wait\(\)|GetAwaiter\(\)\.GetResult" \
+       --include="*Handler.cs" .; then
+      echo "::error::sync-over-async found"
+      exit 1
+    fi
+```
+
+Fifteen lines that ended a recurring review conversation permanently. That is
+the whole economic argument for promotion: **expensive to set up once, free
+to enforce forever.**
+
+### The loop's own disciplines
+
+The loop has house rules, and they're split by which tier holds them — which
+is the method applied to itself:
+
+| **Mechanical floor** (gated) | **Convention only** (judgment) |
+|---|---|
+| Greppable paraphrases — a rule's restatements must be findable | Presence in the loop — someone has to actually run it |
+| File-rename detection — a moved file must not orphan its rule | Budgeted experiments — deliberate spend on trying things that may not work |
+| Doc + diagram pairing — a diagram without its doc is drift | |
+| Lean canon — the always-loaded file has a size cap | |
+
+The first four are mechanizable, so they're gated. The last two require
+judgment and stay conventions **on purpose** — not everything should be
+promoted, and pretending otherwise produces gates nobody can satisfy.
 
 ### One canon, two readers
 
@@ -264,6 +335,113 @@ layer** — including repositories that don't exist yet.
 That is the whole argument for the sixth surface: the first five make a
 lesson durable within a repo; this one makes it durable across an
 organization. **A mistake gets paid for once.**
+
+---
+
+## Part 4 — Continuous improvement: proving the loop works
+
+The loop makes a compounding claim — *every iteration compounds quality and
+prevents drift.* For a long time that was **intuition, not data**, and it's
+worth being precise about how uncomfortable that is:
+
+> *"If someone asks 'prove your encoding loop actually improves quality more
+> than any other discipline would', the honest answer right now is: **'I
+> can't, but the code shows the gates are in place and the rules are
+> encoded.'** That's not nothing. But it's not measurement either."*
+
+### What "working" would even mean — three separable claims
+
+**Claim 1 — encoded rules eliminate a class of defect.** Measure violations
+*caught at each tier* over time. If the loop works, the shape is a
+**migration**: Tier 1 (a human flagged it in review) falls toward zero, Tier
+2/3 dominate for a while, then Tier 3 stabilizes and Tier 2 drops too —
+because nothing reaches review anymore.
+
+**Claim 2 — encoded rules prevent regressions.** The hard one, because *by
+definition you cannot observe the regression that didn't happen.* The
+closest proxy is how often the gate **fires**: many times during shakedown,
+then declining toward zero as the rule is internalized.
+
+**Claim 3 — the method compounds.** Proxy with quarter-over-quarter deltas
+in encoded-rule count, the backlog of deferred encodings (should grow, then
+shrink as they're pulled forward), and — the most diagnostic one — **mean
+time from "finding emerges" → "rule encoded at the smallest surface" →
+"rule promoted to a mechanical gate."** If the method is healthy,
+time-to-encode shortens and time-to-promote stabilizes.
+
+### The always-green gate — and a real tension
+
+A gate that never fires looks like dead weight. It isn't:
+
+> *"An always-green gate is mistaken for 'we could remove this' by people who
+> don't understand that **prevention is invisible**. Same trap as disabling
+> fire alarms because there hasn't been a fire."*
+
+This sits in genuine tension with the "not earning its cost" removal
+discipline in [frameworks.md](frameworks.md), and the tension is worth
+resolving explicitly rather than letting both rules float:
+
+- A **stage** earns removal when its *outcome* contribution is
+  indistinguishable from its absence — you can A/B it, and nothing moves.
+- A **gate** earns retention precisely when its fire count declines to zero,
+  because that decline *is* the evidence it worked.
+
+Same discipline, opposite reading, and the difference is whether the
+mechanism is producing value or *preventing* loss. Confusing the two is how
+teams delete the thing that was holding.
+
+### Why it's hard to measure honestly
+
+Five problems, all of which apply to anyone making this claim:
+
+1. **No baseline.** Encoding started on day one — there is no
+   pre-encoding-loop version of the codebase to compare against.
+2. **Confounding variables.** Quality improves for many reasons: the team
+   learns, the codebase matures, the models get better.
+3. **Selection bias.** You only measure what you instrumented; rules encoded
+   before measurement began are invisible.
+4. **The "everything's fine" problem.** When gates work, nothing happens, and
+   absence-of-incident isn't a metric without a counterfactual.
+5. **Cost of measurement.** Instrumentation isn't free — every measured rule
+   needs tagging, and per-PR attribution changes how review works.
+
+### The four approaches, cheapest first
+
+| | Approach | Cost | What it buys |
+|---|---|---|---|
+| A | **Audit log** — date encoded, surface, tier, subsequent promotions | Markdown, no tooling | Correlation and the promotion timeline. The right first move. |
+| B | **Ablation test bed** — same task, two canon states (with the rule / with it removed), compare outputs | API calls, batchable | **Causation**, if controlled |
+| C | **PR history mining** — retro-tag violations from the archive | Lots of cleanup, lossy | A rough trend |
+| D | **Formal eval suite** — benchmark tasks with mechanical acceptance criteria, run against current vs. ablated canon | Expensive | A proper before/after |
+
+### The gap got closed by running approach B
+
+The follow-up post I'd sketched was going to be titled *"I can't prove the
+encoding loop works (and that's a problem)."* It didn't need writing, because
+the sixth surface made approach B tractable: a **held-fixed A/B** — the same
+tasks, the same model, the knowledge layer present or absent, graded by a
+**blind judge that was not the generating model** (the judge-independence
+rule from the evaluation work, applied to the method itself).
+
+**Defect reproduction: 50% → 6% on covered tasks; 75% → 8% on tasks where
+the baseline had already failed.**
+
+And the finding that matters more than the headline: **every remaining
+failure was a coverage gap** — a lesson that had never been recorded. Which
+converts the measurement from a report card into an instrument. **The check
+tells you what the canon is missing.**
+
+That is the whole arc the method is supposed to produce, run on itself:
+name the claim, admit you can't prove it, design the measurement, build the
+thing that makes the measurement possible, run it, and let the misses
+become the next round of work.
+
+> **Compound the method. Pick whatever harness fits.**
+
+The surfaces are named after one toolchain, but nothing here depends on it —
+the same five surfaces exist for any agent that loads instructions from a
+repo, and the sixth is a store the tooling talks to. **It's a method, not a
+harness.** The harness is replaceable; the loop is the asset.
 
 ---
 
