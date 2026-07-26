@@ -88,8 +88,10 @@ read, and every cell in the answer carries its evidence.
 | [Security & governance](docs/security.md) | Guardrails, the agent contract, audit |
 | [Roadmap](docs/roadmap.md) | What's in flight and how each item gates itself |
 
-Diagram sources (editable): [assets/](assets/) — Excalidraw files for the
-architecture and ingestion pipeline.
+Diagrams (PNG + editable Excalidraw source in [assets/](assets/)):
+[target architecture](assets/production-architecture.png) ·
+[extraction ladder](assets/ingestion-pipeline.png) ·
+[engineering method](assets/engineering-method.png)
 
 ## Status
 

@@ -63,6 +63,8 @@ as no number.
 
 ## Part 2 — How the platform is built (AI-assisted development)
 
+![The five configuration layers](../assets/engineering-method.png)
+
 The platform is developed with an AI coding agent, and that process is
 engineered with the same five-layer discipline you'd want around any agent
 that can modify a production repo. The layers, from ambient to enforced:
