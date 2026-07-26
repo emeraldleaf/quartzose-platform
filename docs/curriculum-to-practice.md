@@ -576,6 +576,458 @@ as a finding; name the evaluator on every number; write down your own biases.
 
 ---
 
+# Module 5 — Fine-Tuning, Distillation, and Knowing When to Stop
+
+## LoRA and QLoRA mechanics
+
+Full fine-tuning of a 9B model updates every weight and needs ~36 GB of VRAM
+for gradients and optimizer state. **LoRA** exploits the observation that the
+*update* to a weight matrix is low-rank: freeze `W`, learn two small matrices
+`A (r×d)` and `B (d×r)`, and apply
+
+```
+W_new = W_frozen + (α / r) · B · A
+```
+
+At rank 16 across all seven projections (`q, k, v, o, gate, up, down`) in 42
+transformer layers, that's **~40M trainable parameters out of 9B** — about
+0.4%. **QLoRA** adds 4-bit NF4 quantization of the frozen base, so the base
+occupies ~5 GB instead of ~18 GB while the adapters train in bf16.
+
+```python
+lora_rank      = 16     # rank 32 risks overfitting on 1,000 examples
+lora_alpha     = 32     # α = 2×rank, the standard scaling convention
+lora_dropout   = 0.05
+target_modules = ["q_proj","k_proj","v_proj","o_proj",
+                  "gate_proj","up_proj","down_proj"]   # all 7, not just q/v
+load_in_4bit   = True   # NF4
+learning_rate  = 2e-4   # warmup 10%, cosine decay
+optim          = "adamw_8bit"
+```
+
+Measured VRAM on a 48 GB A6000: base 5 GB + adapters 1 GB + activations and
+gradients 15 GB + optimizer 2 GB + overhead 2 GB = **~25 GB used, ~23 GB
+free**. That headroom is the entire practical point of QLoRA — it's what
+makes a 9B fine-tune fit on one card.
+
+**Serving consequence.** A merged bf16 model is 18.5 GB; the unmerged
+adapter is **~900 MB**, about 5% of the merged size, applied at runtime via
+vLLM's `--enable-lora`. v1 was merged and quantized to GGUF; v2 stayed
+unmerged, which is what let it share a GPU that had 14 GB free.
+
+## Response distillation — and naming it correctly
+
+The pipeline is usually called distillation. It is more precisely
+**response distillation**, and the distinction matters:
+
+| | True distillation (Hinton et al., 2015) | **Response distillation** (what ran here) |
+|---|---|---|
+| Student learns from | Teacher's temperature-scaled **logit distribution** over the full vocabulary | Teacher's **hard text output**, treated as ground truth |
+| Loss | KL divergence | Standard cross-entropy on generated tokens |
+| Signal | How *confident* the teacher was, including near-misses | Only the teacher's final choice |
+
+True distillation needs access to the teacher's logits, which a hosted API
+doesn't expose — so response distillation is what's actually available.
+Alpaca, WizardLM and RAFT all do the same thing and all call it
+distillation; being precise about which one you ran is the difference
+between understanding the technique and repeating a word.
+
+**The pipeline:** sample chunks from the vector store → teacher (Gemini 2.5
+Flash) generates 1,200 questions → each runs through the *real* retrieval
+stack → teacher writes a grounded answer → store `(question, contexts,
+answer)` in Alpaca format. Quality filters drop error strings, answers under
+50 characters, and examples with no context, leaving **1,000 examples**.
+
+Grounded in the literature rather than guessed: **LIMA** (Zhou et al., 2023)
+found 1,000 curated diverse examples matched the alignment quality of 52,000
+FLAN examples — which is why the target was 1,000 good examples rather than
+50,000 mediocre ones.
+
+## The v1 failure — and the sentence that explains it
+
+v1 trained on retrieval at top-k=10 with `max_seq_length=4096`. Ten chunks
+of ~1,500 tokens do not fit in 4,096.
+
+> **"The previous run trained at top-k=10 with `max_seq_length=4096` — 74% of
+> examples were silently truncated. A model trained on truncated inputs
+> learns to produce truncated outputs."**
+
+Or in plain terms: answers got cut mid-sentence during training, so the model
+never saw a complete long answer and learned to produce incomplete ones.
+
+**The measured damage:** held-out completeness **34.7% for the fine-tune vs
+51.2% for the base model.** Fine-tuning actively *hurt* generalization.
+
+Then the corpus moved underneath it. Re-evaluating the same v1 checkpoint
+after the extraction fix:
+
+| Corpus | Faithfulness | Completeness | Context errors |
+|---|---|---|---|
+| Old (noisy tables) | 54.2% | 44.4% | 5/14 overflow |
+| Clean | **92.9%** | **61.4%** | 0 |
+
+> *"v1 wasn't broken. It had just been trained against a corpus that no longer
+> existed."*
+
+This is the training-side statement of the lock-in problem: shipping a
+fine-tune creates an implicit contract between the weights and a specific
+version of your corpus, chunking strategy, prompt template, and retrieval
+behaviour. **One pipeline change retired the entire training run without
+anyone touching the weights.**
+
+## v2 — matched configuration, and an honest result
+
+v2 fixed the mismatch: **top-k=5 at training to match inference**, 1,000
+examples on the clean corpus, no GGUF quantization step. Training loss
+**1.7127 → 0.4534 (74% reduction, 220 steps, ~19 minutes on the A6000).**
+
+Evaluated on 80 questions — 15 extractive, 25 analytical, **40 held-out on
+unseen documents**:
+
+| Model | Extractive F | Extractive C | Analytical F | Analytical C | Held-out F | Held-out C |
+|---|---|---|---|---|---|---|
+| Base Gemma 2 9B-it | 56.3% | 38.9% | 79.0% | 38.4% | 73.2% | 35.7% |
+| **rag-v2 (fine-tuned)** | **86.6%** | 50.2% | 84.8% | **29.2%** | 82.2% | 36.3% |
+| **Gemma 4 26B MoE** | 84.5% | **61.4%** | **91.3%** | **44.8%** | **85.8%** | **44.2%** |
+
+Fine-tuning worked *on the thing it was trained for*: **+30.3 points of
+extractive faithfulness.** It also cost **−9.2 points of analytical
+completeness**, and the mechanism is worth stating precisely rather than
+excusing:
+
+> *"The base model's willingness to answer works against it when strict
+> grounding matters: it fills in from pretraining knowledge, which the judge
+> scores as unfaithful. The fine-tuned model defaults to 'not in context' on
+> the same questions and scores higher on faithfulness **because it
+> refused**."*
+
+The conservatism is real, and for legal and financial documents it is often
+**correct** — a contract assistant that says "the context doesn't confirm
+this clause" beats one that synthesizes something plausible. But it is a
+trade, not a free win, and it lands hardest on synthesis questions, which is
+the dominant query type here.
+
+## The Gemma 4 test — the result that retired the fine-tune
+
+An off-the-shelf **Gemma 4 26B MoE** (Apache 2.0, IQ4_NL GGUF at 13.7 GB,
+262k native context) was benchmarked against both. It won completeness
+everywhere: +11.2 extractive, +15.6 analytical, +7.9 held-out over the
+fine-tune.
+
+The structural reason is not model quality, it's **context**: Gemma 2 is
+hard-capped at 8,192 tokens architecturally, so `rag-v2` is permanently
+ceiling-bound regardless of how good retrieval gets. Gemma 4 runs top-k=10
+at 64k in production.
+
+> **"A 26B MoE with a 32K context window did for free what I'd trained a 9B
+> model to do with 4K."**
+
+And because it's a mixture-of-experts — 26B total, ~4B active — it serves
+like a 9B model. **The fine-tune's serving-size advantage evaporated too.**
+
+There's also a second-order finding: Gemma 4's CRAG routing is better
+calibrated (57% AMBIGUOUS vs the fine-tune's 73%), because *"the fine-tune's
+conservatism leaks into the grading task — the same refusal behaviour that
+makes it a faithful generator makes it classify partially-covered context as
+insufficient."* A behavioural fine-tune changes behaviour everywhere, not
+only where you wanted it.
+
+## The verdict — when fine-tuning is and isn't the tool
+
+> **"The fine-tuning was solving a problem that corpus cleanup already
+> solved."**
+
+The original goal was reducing refusals. Refusals were caused by garbage
+chunks; cleaning the corpus recovered faithfulness to 92.9% with no training
+at all. Worse, *"the training on refusal-inducing queries is now a
+liability"* — the student learned to refuse in situations where the clean
+corpus has the answer.
+
+The generalisable rules, which I'd defend in any design review:
+
+> **"A production RAG corpus that keeps adding filings and contracts every
+> quarter would need continuous re-distillation — which defeats the economics
+> of fine-tuning. Distillation works best on a *stable, frozen corpus*. A
+> living corpus belongs to a generalist model."**
+
+> **"RAG is fundamentally about passing retrieved context to a generalist
+> reader. A fine-tuned reader that memorizes the training corpus fights
+> against that principle — retrieval handles corpus growth, so the LLM must
+> be able to read *whatever* is retrieved."**
+
+> **"More corpus = better retrieval = longer context = more truncation. The
+> fine-tuned model degrades as the rest of the system improves around it."**
+
+> **"Keeping a fine-tuned model in production past its expiration date is
+> worse than never fine-tuning at all."**
+
+**It wasn't retired — it was demoted.** Production defaults to Gemma 4 for
+synthesis; `rag-v2` stays selectable for strict-citation extractive work,
+where it still wins faithfulness. Two models, one system, both doing real
+work — and a written re-distillation trigger with a threshold, so the
+decision to retrain is a measurement rather than a mood.
+
+**The honest cost/benefit:** ~7 hours end to end, of which 19 minutes was
+GPU training and ~6 hours was teacher data generation. QLoRA is cheap enough
+that *"the decision is mostly about **commitment**, not **cost**"* — the bill
+comes later, in the corpus-version contract you just signed.
+
+---
+
+# Module 6 — Production Deployment
+
+## The stack
+
+Six containers and three native GPU processes:
+
+```
+Containers:  backend :8080 · React :8502 · Streamlit :8501
+             Qdrant :6333 · Redis :6379 · Postgres :5432
+Native (GPU): llama-server :8000 · BGE reranker :8001 · Ollama :11434
+```
+
+The laptop became a **thin client** — browser to the VM over SSH tunnels,
+nothing required locally.
+
+## Container decisions that were argued, not defaulted
+
+- **Multi-stage build**: builder installs into `/opt/venv`, the final
+  `python:3.11-slim` copies only the venv. *"Eliminates 1.5 GB of build
+  tooling from the runtime image."*
+- **Non-root `appuser`** in both application images.
+- **`depends_on: condition: service_healthy`** — the backend only starts
+  after Qdrant, Redis and Postgres pass healthchecks, which *"eliminates
+  race-condition startup failures."*
+- **Ollama deliberately *not* containerized.** Docker on Apple Silicon has no
+  GPU passthrough, so a containerized Ollama runs CPU-only — **~10× slower
+  embeddings.** It runs natively and is bridged in via
+  `host.docker.internal`. Containerizing everything is a default, not a law.
+
+## CI/CD
+
+Push to `production` → GitHub Actions builds and pushes four images to GHCR
+(**~5 minutes**) → pull and restart on the VM. Two things worth carrying
+forward:
+
+- **`GITHUB_TOKEN` cannot create *new* packages in an org** — only write to
+  existing ones. A PAT is required for the first publish.
+- GitHub-hosted runners are native `linux/amd64`, so no cross-compilation is
+  needed for an amd64 GPU host even when developing on an ARM Mac.
+
+## GPU serving — and why llama.cpp beat vLLM here
+
+An A6000 is 48 GB at **$0.50/hour**. Gemma 4 26B at fp16 needs **~52 GB** —
+it does not fit. IQ4_NL GGUF quantization brings it to **13.7 GB** with
+negligible quality loss on RAG tasks. Separately, vLLM 0.18 had no
+`Gemma4ForCausalLM` at all (confirmed against `ModelRegistry`), so the choice
+was made for me.
+
+Measured VRAM budget: model 13.7 GB + 8 KV-cache slots ≈ 5.1 GB + reranker
+0.6 GB + embedder 1.5 GB = **~21 GB, leaving ~25 GB headroom.**
+
+Concurrency was stated honestly rather than hopefully: `--parallel 8`
+supports **~8–10 comfortable concurrent users**, beyond which the answer is
+horizontal scaling. *"On A6000 48GB hardware, [fp16 26B] is architecturally
+impossible today."*
+
+## Air-gap migration
+
+Moving the whole stack onto the VM: snapshot and upload the vector
+collection through Qdrant's snapshot API, rsync source documents, move the
+embedder from Metal to CUDA, re-point every service. **Estimated ~75–90
+minutes**, and the payoff is *"zero Mac dependency — the VM runs
+independently, the Mac can be off."*
+
+The line I'd want on a slide about operational risk:
+
+> *"The fine-tuned model only exists on the VM. If the VM is deleted, the
+> model is gone forever."*
+
+Which is why the adapter was pushed to a private model repository. Nineteen
+minutes of GPU time is cheap; the *provenance* of a trained artifact is not.
+
+---
+
+# Module 7 — Observability, Augmentation, and Security
+
+## Tracing without coupling
+
+Traces cover query classification, query rewriting, and generation. Two
+design decisions worth defending:
+
+**Framework-agnostic decorators over the native connector.** The
+off-the-shelf integration required a connected pipeline object; a
+split-service architecture calls the generator directly and has no such
+object. *"Framework-agnostic `@track` decorators are the correct integration
+path."*
+
+**The null-object pattern**, so instrumentation never leaks into logic:
+
+```python
+# tracing enabled  → track = the real decorator
+# tracing disabled → track = a transparent no-op with an identical interface
+# Every call site is identical either way — no `if TRACING_ENABLED:` in service code.
+```
+
+Initialization failure is caught and degrades to the no-op: *"bad
+credentials shouldn't crash the backend."*
+
+**Trace deep-links in the UI.** Each answer carries a link to its own trace,
+captured from inside the tracing context into a **ContextVar** — async-safe
+per request, where a module global would race under concurrency.
+
+## Metrics, and what "cheap" means
+
+Prometheus counters and histograms across requests, cache events, provider
+calls, guard blocks, and **per-stage latency**, with a `/metrics` endpoint
+for scrapers and a JSON endpoint for the in-house dashboard. OpenTelemetry
+tracing sits behind the same null-object treatment, defaulting to a
+`NoOpTracer`, with an explicit `shutdown_tracing()` because *"the
+BatchSpanProcessor buffers up to 512 spans by default"* — telemetry you
+never flush is telemetry you never had.
+
+The design claim behind putting counters in hot paths:
+
+> *"**Zero-cost when unscraped** — `Counter.inc()` and `Histogram.observe()`
+> are sub-microsecond operations."*
+
+**The trace store** records ten per-stage timers per query — input guard,
+rewrite, cache lookup, classification, retrieval, CRAG grading, decomposition,
+re-retrieval, generation, output guard — plus total, CRAG decision, cache hit,
+and the trace URL. That schema is what makes "which stage got slower?"
+answerable from SQL instead of from a hunch.
+
+It also replaced SQLite, for a reason worth naming: SQLite writes were
+serialized behind a `threading.Lock()`, which *"works for a single user but
+serializes all writes under multi-user load and risks database file
+corruption if the backend crashes mid-write."* Postgres with a
+`ThreadedConnectionPool` (2–10), with synchronous driver calls pushed through
+an executor so they don't block the event loop.
+
+## The semantic cache
+
+Redis with an HNSW index (`M=40`, `ef_construction=200`, cosine), a
+**0.06 distance threshold — i.e. 94% similarity — deliberately conservative**
+because *"prefer a miss over a wrong cache hit"*, and a 24-hour TTL.
+
+Measured: **247 ms on a hit vs 7.5 s on a miss** — roughly 30×. A hit
+bypasses every downstream augmentation, which is exactly why the evaluation
+harness disables it.
+
+The operational gotcha, which is the kind of thing you only learn by getting
+it wrong:
+
+> *"Deleting hash keys alone is **not enough** — the HNSW index retains vector
+> data internally."*
+
+The escape hatch is versioning the index name so a stale index is orphaned
+rather than surgically repaired.
+
+## Security guards
+
+Three regex layers, all sub-millisecond, all always-on, none of them calling
+an LLM:
+
+| Guard | Position | Rules |
+|---|---|---|
+| Input guard | Pre-retrieval — before rewriting and before the cache | **13** named patterns: instruction override, system-prompt extraction, role hijack, delimiter and template injection, context dump, encoding bypass, jailbreak variants |
+| Document guard | Post-retrieval | **13 weighted** patterns, threshold 3 |
+| Output validator | Post-generation, before anything is cached | **7** PII patterns |
+
+The document guard is the interesting one, and it exists because of a
+threat most pipelines ignore: **a user can't inject a prompt into your
+system, but a document in your corpus can.** It uses **weighted** scoring
+rather than a binary gate — weight 3 for direct instruction injection,
+2 for behavioural steering, 1 for misinformation markers — so one severe hit
+drops a document while two weak signals don't. *That separates "suspicious
+but useful" from "actively adversarial."*
+
+Placement is deliberate: the input guard runs **before** retrieval, so an
+injected prompt never reaches the vector search; the output validator runs
+**before** the cache write, so PII is never persisted.
+
+**Measured: zero false positives on the golden dataset** — no legitimate
+legal query trips an injection pattern. And **40 of 94 backend tests target
+security**, because *"the API returns 400 but you can't tell which pattern
+triggered"* from an integration test, and *"a wrong regex here leaks PII
+silently."*
+
+## Corrective RAG — and the optimization I'd lead with
+
+Textbook CRAG grades each retrieved chunk with an LLM call. That measured
+**~65 seconds on comparison queries — 55% of total latency** — because the
+GPU was fully occupied by the generator, so grading fell back to CPU at ~4
+seconds per document.
+
+The fix was to notice that a relevance signal **already existed**: the
+cross-encoder reranker had scored every one of those documents three stages
+earlier. Replacing the LLM grader with a threshold over that score turned
+Phase 1 into a loop over floats.
+
+**~65s → ~2s.** Total query latency went from ~70s to ~15s.
+
+And it was **validated rather than assumed** — 55 document-verdict pairs
+against a strong-model oracle, sweeping the threshold:
+
+| Threshold | Precision | Recall | F1 |
+|---|---|---|---|
+| 0.1 | 0.517 | 0.938 | 0.667 |
+| **0.2** | **0.667** | **0.875** | **0.757** |
+| 0.3 | 0.692 | 0.562 | 0.621 |
+| 0.5 | 0.750 | 0.562 | 0.643 |
+
+Mean reranker score was **0.537 for relevant vs 0.115 for irrelevant — a
+4.7× separation**, which is what makes a threshold viable at all. 0.2 was
+chosen deliberately on an **asymmetry argument**: *a missed relevant document
+causes a pipeline failure; a false positive just adds a mildly irrelevant
+document to the context window.* So recall is weighted over precision, on
+purpose, with the reasoning written down.
+
+**The first validation attempt failed and that mattered.** The initial oracle
+was a small local model that called **87% of all documents relevant —
+including for "the melting point of titanium"** against a legal corpus, where
+the reranker correctly scored everything near 0.001. The experiment was
+inconclusive because *the instrument was broken*, not because the hypothesis
+was wrong. Re-running with a capable oracle produced the table above. Same
+discipline as auditing the chunking judge, one layer down.
+
+## The entity-blindness incident
+
+"What are Apple's main risk factors?" returned *"I don't have enough
+information"* — while the Apple 10-K sat in the index with **386 chunks, 44
+of them mentioning risk.**
+
+Root cause: **SEC filings say "the Company", not "Apple", throughout the
+body.** So BM25 had no lexical anchor, dense retrieval matched risk-factor
+*sections* from every other filing, grouped search kept the wrong two chunks
+per document, and the cross-encoder never saw a candidate worth promoting.
+A compound failure across four stages, each individually reasonable.
+
+The fix was correspondingly layered — wider grouped search, source-file
+prefixing at rerank time so the entity is visible to the cross-encoder,
+entity-aware candidate selection, and post-rerank promotion. Apple's ranking
+went 7–8 → 5,9 → 1–2 → the whole top 10. The lesson:
+
+> *"No single fix is sufficient — it requires entity awareness at both the
+> candidate selection and result ordering stages."*
+
+## What deployment costs, measured
+
+| Stage | Laptop (CPU) | GPU host |
+|---|---|---|
+| Classification | 28 s | 0.84 s |
+| Retrieval + rerank | 8 s | ~2.6 s |
+| Generation | 120 s | 4.8 s |
+| **Total (cache miss)** | **~150 s** | **7.5 s** |
+| **Total (cache hit)** | ~2 s | **247 ms** |
+
+A 20× end-to-end improvement from moving the generator and reranker to the
+GPU, while embeddings stayed on the laptop's Metal backend because they were
+already fast enough and moving them would only add a network hop. **Move what
+is slow; leave what isn't.**
+
+---
+
 # Where each lesson lives in Quartzose
 
 Quartzose is the second system — built by someone who has already been burned
@@ -595,7 +1047,19 @@ by all of the above.
 | 4 | Seven runs produced clean, wrong numbers | The harness prints the **failure rate before any score** and refuses to print quality when completion is low |
 | 4 | An aggregate says *something* is wrong, not *what* | A **retrieval × answer-quality cross-tab** on every run, attributing failure to a stage |
 | 4 | Bootstrapped ground truth is circular | Answer-bearing documents hidden among **realistic distractors**, so retrieval has to actually work |
+| 5 | A fine-tune signs a contract with one version of your corpus | Every model slot is an **env var**; the platform commits to seams, not weights |
+| 5 | A living corpus belongs to a generalist reader | Corpus knowledge lives in the index and the facts table — never in the weights |
+| 6 | Containerize what benefits; not everything does | Model backends live **outside** the compose network on purpose, so hardware reality can differ per deployment |
+| 6 | A trained artifact that exists in one place doesn't exist | Evidence and artifacts are **append-only and backed up**; the dev agent is blocked from editing measured runs |
+| 7 | Instrumentation must not leak into logic | Tracing and metrics behind **null-object seams** — call sites never branch on whether observability is on |
+| 7 | The best optimization is the call you don't make | Corrective grading uses the **reranker score already computed**, not a fresh LLM call |
+| 7 | Documents are untrusted input | A **passage guard** between retrieval and generation, with weighted scoring rather than a binary gate |
 
-The through-line across all four modules is the same: **the measurement is
+The through-line across all seven modules is the same: **the measurement is
 part of the system, and it fails silently too.** Almost everything I know
-that's worth knowing came from a run that looked fine and wasn't.
+that's worth knowing came from a run that looked fine and wasn't — a corpus
+that got better by shrinking, a judge with a documented tie-breaking bias, a
+fine-tune trained against a corpus that no longer existed, an oracle that
+called titanium's melting point relevant to a contract, and seven consecutive
+evaluation runs that produced clean, confident, wrong numbers without a
+single crash.
