@@ -1,5 +1,7 @@
 # Architecture
 
+![Quartzose target platform architecture](../assets/production-architecture.png)
+
 Two halves, one shared engine: an offline **ingestion** path that builds the
 index, and an online **serve** path that answers questions against it. Both
 use the same retrieval library and the same collection schema, so what

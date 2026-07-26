@@ -83,6 +83,7 @@ read, and every cell in the answer carries its evidence.
 | [Project structure](docs/project-structure.md) | The reference repo layout — one folder per concern |
 | [Document understanding](docs/document-understanding.md) | Ingestion today + the table/vision-model strategy (Docling, olmOCR, agentic OCR) |
 | [Model strategy](docs/model-strategy.md) | Open-weight vs API, slot by slot |
+| [AI engineering method](docs/ai-engineering-method.md) | The techniques, the working rules, and the AI-assisted build discipline |
 | [Evaluation](docs/evaluation.md) | How the platform measures itself without fooling you |
 | [Security & governance](docs/security.md) | Guardrails, the agent contract, audit |
 | [Roadmap](docs/roadmap.md) | What's in flight and how each item gates itself |

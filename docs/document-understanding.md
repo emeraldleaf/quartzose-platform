@@ -1,5 +1,7 @@
 # Document Understanding
 
+![The extraction ladder](../assets/ingestion-pipeline.png)
+
 Enterprise documents are hostile to naive ingestion: contracts bury the
 operative clause in an exhibit, 10-Ks put the answer in a table, and half of
 what an org actually holds is a scan of a fax of a signature page. The
