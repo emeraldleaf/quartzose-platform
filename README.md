@@ -100,7 +100,17 @@ Diagrams (PNG + editable Excalidraw source in [assets/](assets/)):
 
 Quartzose is an active build. The core platform — hybrid retrieval, the mode
 dial, guardrails, evaluation harness, containerized deployment — is running
-today. The [roadmap](docs/roadmap.md) items (table-aware ingestion via
-vision-language extraction, the structured facts layer's rollout gate, GPU
-serving profile) are designed and sequenced, each behind a measurable gate:
+today, and the **structured facts layer passed its gate and now ships on by
+default**: two of five pre-registered comparison cases win with no overlap
+across repeated runs, at 46% lower median latency.
+
+The remaining [roadmap](docs/roadmap.md) items — table-aware ingestion via
+vision-language extraction, the reasoning guardrail, a GPU serving profile —
+are designed and sequenced, each behind its own measurable gate:
 **a capability ships when it wins its eval, not when its code compiles.**
+
+That rule has teeth in both directions. The facts layer shipped because it
+won; a knowledge graph was cancelled when a sixty-line aggregate cleared the
+same bar first; and a single-run result from that gate was publicly
+retracted once repeat runs showed the judge's variance was the size of the
+effect being claimed.

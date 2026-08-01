@@ -4,16 +4,31 @@ Everything here follows the platform's standing rule: **built behind a
 flag, shipped when it wins its eval gate.** Items are listed with their
 status and the gate they must clear.
 
-## Structured facts layer — *built, gate pending*
+## Structured facts layer — *shipped, gate passed*
 
 Per-document structured extraction (parties, dates, governing law,
 liability caps, survival clauses) with verbatim-quote verification, exposed
 to the agent as a structured query tool. Corpus-wide comparison questions
 become a single table read instead of a fan-out of vector searches.
 
-*Gate:* a pre-registered set of corpus-wide comparison questions, agentic
-mode with the facts tool vs without, same judge. Wins → ships as default;
-loses → flag stays off.
+*Gate — passed.* Five pre-registered corpus-wide comparison questions,
+agentic-with-facts vs classic, independent judge (a different model family
+from the generator), identical retrieval budget and reranker on both arms.
+
+Two of five cases win with **no overlap between arms across repeated runs**
+— both of them questions answerable from a populated column. Pooled judge
+mean 3.11 → 3.79; **median latency 88.9s → 47.9s**, which inverts the
+earlier "agentic costs 2× latency" result, because a table read replaced a
+vector sweep. The other three cases sit inside judge noise and are recorded
+as unresolved rather than dressed up as ties.
+
+Two findings worth more than the verdict. A single-run win/loss record was
+**retracted** after repeating an arm against an unchanged system scored the
+same case 3, 4, and 5 — at n=5 the judge's variance is the size of the
+effect. And the tool was found to emit one context labelled with its own
+name rather than the documents it read, so answers built from ten contracts
+cited none of them; the blind evidence metric was a symptom of missing
+provenance, and was fixed at the source.
 
 ## Table-aware ingestion — *designed, sequenced*
 
