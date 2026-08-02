@@ -52,7 +52,7 @@ per-question routing decision**, not an architecture bet.
 
 | Mode | Behaviour | Right for |
 |---|---|---|
-| `classic` | One hybrid retrieve → generate | Lookups, definitions, single-document questions |
+| `classic` | Fixed pipeline: classify → retrieve → grade → re-retrieve on gaps → generate | Lookups, definitions, single-document questions |
 | `agentic` | A bounded tool loop — the model calls allowlisted read-only tools (search, corpus aggregate, structured facts) until it has evidence, then synthesises | Comparisons, corpus-wide synthesis |
 | `auto` | The intent router picks per question | The default |
 
@@ -61,6 +61,50 @@ orchestration. That's a deliberate property: it makes the modes comparable
 in evaluation, and it means an improvement to retrieval lifts every mode at
 once. Models without native tool calling get a JSON-ReAct fallback, so the
 agentic mode is not gated on a specific vendor's function-calling API.
+
+### What the dial actually varies
+
+It is tempting to read this as "agentic vs. not agentic." That framing is
+wrong, and the measurements keep refusing to support it.
+
+**`classic` is already an agent.** An LLM rewrites the query; an LLM
+classifies it, which changes the retrieval budget; a grader judges whether
+the retrieved evidence actually answers the question; and on a coverage gap
+the system decomposes the question and *issues new retrievals*. That is
+perceive → act → judge → act again, with a feedback loop and model-driven
+decisions throughout. CRAG's re-retrieval **is** a tool call — one whose
+decision is made by a grader at a fixed position rather than by the
+generator picking from a menu.
+
+What the dial varies is **who authors the control flow**:
+
+| | Control flow is |
+|---|---|
+| `classic` | **Engineer-authored.** Fixed topology; the model fills in decisions at points chosen in advance. |
+| `agentic` | **Model-authored.** At each step the model picks a tool or stops; the topology is emergent per question. |
+
+So the two modes are points on one spectrum, not two categories — and that
+reframing predicts the results better than the binary did:
+
+- Where the right sequence is **already known** — retrieve, grade, maybe
+  re-retrieve, generate — hardcoding it is cheaper and lower-variance.
+  Making the model rediscover it per question buys nothing and costs
+  latency.
+- Where the right sequence **depends on the question in ways you cannot
+  enumerate in advance** — this one needs a structured table read, that one
+  a corpus aggregate, another a filtered search on a named party — letting
+  the model choose wins.
+
+There is no cost asymmetry to hide behind, either: in measured runs the
+fixed pipeline's grading stage was its single largest cost. Both modes pay
+heavily for model-in-the-loop reasoning. The fixed one simply pays at
+positions you picked.
+
+`auto` is therefore the position that says: **engineer-authored by default,
+model-authored when the question type says the fixed sequence will not
+serve.** Which is the [escalation ladder](frameworks.md) applied to control
+flow — start at the lightest mechanism that could hold, and escalate only on
+evidence.
 
 ## The ingestion path
 

@@ -430,6 +430,57 @@ shows."
 
 ---
 
+## 11. "Agentic vs. pipeline" is the wrong axis — control-flow authorship is
+
+The question everyone asks is *"should this be an agent?"* It is unanswerable
+as posed, because almost every non-trivial pipeline already is one.
+
+A conventional RAG pipeline rewrites the query with an LLM, classifies it
+with an LLM (changing the retrieval budget), grades whether the retrieved
+evidence answers the question, and on a gap decomposes and **issues new
+retrievals**. Perceive → act → judge → act again. Its corrective
+re-retrieval *is* a tool call; the decision was simply made by a grader at a
+fixed position instead of by a generator choosing from a menu.
+
+So the useful axis is not *whether* a model is in the loop. It is **who
+authors the control flow**:
+
+| | Control flow | Cost profile |
+|---|---|---|
+| **Fixed pipeline** | Engineer-authored. Model fills in decisions at predetermined points. | Predictable; cheap when the sequence is known |
+| **Agent loop** | Model-authored. It picks the next action, or stops. | Variable; buys adaptivity, pays latency |
+
+And the selection rule falls out of §6's ladder:
+
+> **Hardcode the sequence you already know. Let the model choose the sequence
+> you cannot enumerate.**
+
+Concretely — if you can write down the right order of operations for a
+question class, writing it down is cheaper, faster and lower-variance than
+making a model rediscover it on every request. If the right order genuinely
+depends on the question in ways you cannot enumerate in advance (this one
+needs a structured lookup, that one an aggregate, another a filtered search),
+then authorship has to move to the model.
+
+Two things this reframing buys:
+
+- **It kills the false binary in benchmarks.** Comparisons that pit "agentic"
+  against a naive single-shot baseline are measuring the baseline's weakness,
+  not agency's value. Against a *strong* fixed pipeline — hybrid retrieval,
+  reranking, corrective grading, decomposition — the agent has to earn its
+  cost against something that already adapts.
+- **It predicts where agency pays.** Not "hard questions" but *questions
+  whose answer requires a capability ranked retrieval structurally lacks.*
+  An agent whose only verb is "search again" is a retry loop with extra
+  latency.
+
+The shipped position is a dial with a router: **engineer-authored by
+default, model-authored when the question type says the fixed sequence will
+not serve.** Same move as the escalation ladder, applied to control flow
+rather than to platform tiers.
+
+---
+
 ## The method underneath all of it
 
 One approach, applied to RAG pipelines, platform architecture, service
