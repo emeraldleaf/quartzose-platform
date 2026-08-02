@@ -13,10 +13,13 @@ Quartzose answers questions over a private document corpus with grounded,
 cited answers — and treats the hard questions of applied AI as *engineering
 decisions*, not vibes:
 
-- **How much agency should retrieval have?** A three-position mode dial
-  (`classic` / `agentic` / `auto`), because the right answer depends on the
-  question — and the platform routes per question instead of betting the farm
-  on one strategy.
+- **Who should author the control flow — you or the model?** A three-position
+  dial (`classic` / `agentic` / `auto`). Not "agent or not": the fixed
+  pipeline already rewrites, classifies, grades its own evidence and
+  re-retrieves on a gap. What varies is whether the *sequence* is written by
+  an engineer at design time or chosen by the model at run time — and the
+  platform routes that decision per question rather than betting the farm on
+  one answer.
 - **Which models?** Every model slot — generator, embedder, reranker,
   extractor, judge — sits behind a config seam. Run fully local on open
   weights, fully hosted on frontier APIs, or mix per slot. Nothing is

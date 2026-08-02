@@ -53,6 +53,54 @@ thousands of topically-similar chunks, so retrieval precision is actually
 exercised instead of measured against a toy index where everything is on
 the first page.
 
+## Three ways a run lies that the four rules don't catch
+
+Each of these came from a real gate run, and each produced a published
+number that had to be corrected.
+
+### A single run per arm implies a precision the judge doesn't have
+
+An A/B that reports a clean per-case record — *"2 wins, 0 losses, 3 ties"* —
+from one run per arm is over-claiming. Repeating an arm against an
+**unchanged system** moved individual cases by up to 2 points on a 1–5
+scale, flipping the record to 3W–1L–1T. The mean direction held; the record
+did not.
+
+**The rule:** run each arm two or three times. Call a case *won* only when
+the arms' score **ranges do not overlap**. Everything else is *unresolved* —
+not a tie, which implies you measured equality. At small n, judge variance
+is routinely the size of the effect being claimed.
+
+### A metric goes blind the moment you add a second evidence path
+
+An arm scored **0/5 on retrieval hit** while its answers were grounded and
+better, and the harness headline read *"DOMINANT FAILURE: RETRIEVAL."* The
+metric counted retrieved *chunks*; those answers came from a structured
+table. The cross-tab then read the result as *answered without evidence*,
+which is the precise opposite of what happened.
+
+The underlying defect wasn't the metric — the tool was emitting one context
+labelled with **its own name** rather than the documents it read, so answers
+built from ten contracts cited none of them. **Fix provenance at the source
+and the metric follows.**
+
+**The rule:** when a system gains a way to answer that isn't retrieval, every
+evidence-based metric silently changes meaning. Re-derive what each one
+counts, and never interpret a retrieval metric for an arm that can answer
+without retrieving.
+
+### A latency headline hides which stage is actually slow
+
+A *"−46% latency"* claim drawn from five medians drew the obvious objection:
+*isn't that just your slow CPU reranker?* The answer came from per-stage
+timings already in the trace store rather than from re-running on new
+hardware — and it corrected the claim in **both** directions. The gap was
+roughly half what was reported, and the suspected culprit was not the
+driver: reranking was 22% of the cost while LLM-based grading was 36%.
+
+**The rule:** report the stage breakdown, not the total. "Is stage X the
+cause?" is answerable from a column; it should never require new hardware.
+
 ## Evals as gates, not report cards
 
 The platform's standing rule: **a capability ships when it wins its eval,
