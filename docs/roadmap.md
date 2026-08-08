@@ -59,6 +59,34 @@ acceptable added latency, with the judging layer itself surviving the same
 injection attempts (principle 4: a hijackable guardrail is a relocated
 breach, not a defense).
 
+## Identity-aware access — *designed, pattern borrowed*
+
+Authentication today is **a single shared API key** — timing-safe compared,
+auto-disabled when unset, and adequate for a small internal team. It cannot
+answer the question a regulated deployment gets asked: *who reached this
+agent on a given date, and who approved it.* A shared key makes that an
+archaeology project rather than a query.
+
+The plan is an **identity-aware proxy in front of the service**, taking the
+pattern rather than inventing one: each route (API, UI, any future shell or
+admin path) gets its own policy block, evaluated independently, with the
+same identity check inside — one policy engine, several doors. Treating
+those routes as separate problems is the failure mode worth designing
+against: two auth mechanisms means two configs and two places to be wrong.
+
+*Gate:* two behaviours, both demonstrable rather than argued.
+**Attribution** — every request in the access log names an identity, so
+"who reached it on this date" is one query. **Revocation latency** — revoke
+an identity mid-session and the live session ends, measured between
+keystrokes rather than in ticket SLAs. If a change takes effect only at the
+next login, the mechanism has not been implemented, only configured.
+
+**Scope, stated so it is not oversold:** this is the *door*, not the *room*.
+It governs who reaches the agent and never what the agent does once running
+— that is the [reasoning guardrail](security.md) above, and the two are
+complements. Shipping a perimeter and calling agent security done is the
+error the security model opens by naming.
+
 ## GPU serving profile — *profile exists, hardening*
 
 A single-GPU deployment posture: vLLM-served open-weight generator,

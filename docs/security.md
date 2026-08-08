@@ -94,6 +94,70 @@ See the [roadmap](roadmap.md) for the gate this must clear. Open-source
 SDKs built on exactly these principles are emerging; build-vs-adopt follows
 the platform's standing rule — whichever candidate wins the eval.
 
+## The door and the room
+
+Everything above is about **the room** — what the agent may do once it is
+running. There is a second, separate problem: **the door** — who may reach
+the agent at all, and how fast you can shut them out.
+
+These get conflated, and conflating them is expensive in both directions. A
+perimeter with no contract lets an authenticated user drive an agent
+anywhere its tools reach. A contract with no perimeter is a well-governed
+agent that anyone can talk to.
+
+### What the door has to answer
+
+The self-hosted agent category makes this concrete. A tool of that shape
+holds shell access, a filesystem, persistent memory and a browser, on one
+host. The security question is not what it was asked to do; it is **what an
+authenticated user — or the agent itself, acting as an agent — can do once
+inside.**
+
+Building one of these teaches the split quickly. The agent is a weekend.
+The access layer is longer, and the failure is architectural rather than
+fiddly: it is natural to treat the web console and the shell path as *two*
+problems, and to end up with two auth mechanisms, two configs, and **two
+places to be wrong.** In a regulated environment two places to be wrong is
+how findings happen.
+
+The correction is that they are one problem with two routes. An
+identity-aware proxy in front gives each route its own policy block,
+evaluated independently, with the same identity check inside — one policy
+engine, two doors.
+
+### Revocation is a latency number, not a workflow
+
+The standard worth adopting: **revocation should be measured between
+keystrokes, not in ticket SLAs.** With continuous authorization, editing a
+policy while a shell session is live ends that session mid-command — the
+terminal prints permission denied and drops you. Against an access-review
+process measured in hours, that is a different definition of the word
+"revoke," and it is the one an auditor should be given.
+
+The test is worth running against your own stack, because the result is
+either reassuring or the whole point: open a session, revoke your own
+identity in another window, and see whether anything happens.
+
+### Quartzose's honest position
+
+Today the platform authenticates with **a single shared API key**, timing-safe
+compared, auto-disabled when unset. That is adequate for a small internal
+team and stated as such — it is not an answer to *who reached this agent on
+a given day, and who approved it.* Today that answer is an archaeology
+project, not a query.
+
+The roadmap item is therefore an **identity-aware proxy in front of the
+service**: per-route policy under one engine, continuous authorization,
+mid-session revocation, and an access log that names identities rather than
+a key everyone shares.
+
+> **The door is not the room.** A proxy governs who reaches the agent; it
+> does nothing about what the agent does once running. Vendors in this space
+> are unusually clear about that boundary, and it is worth repeating: the
+> [reasoning guardrail](#on-the-roadmap-the-reasoning-guardrail) above and an
+> identity-aware perimeter are **complements**. Shipping either one alone and
+> calling the problem solved is the mistake this document opens by naming.
+
 ## Governance defaults
 
 - **Data residency by default**: the self-contained profile keeps documents,
