@@ -59,7 +59,90 @@ acceptable added latency, with the judging layer itself surviving the same
 injection attempts (principle 4: a hijackable guardrail is a relocated
 breach, not a defense).
 
-## Identity-aware access — *designed, pattern borrowed*
+## Document-level authorization — *designed, and the gap that blocks real corpora*
+
+Today the platform is **all-or-nothing**: one shared API key, and no identity
+in the request path. Every document in the index is visible to anyone who can
+call the API.
+
+That is fine for public filings and synthetic contracts. Point it at a real
+document estate and it is the classic enterprise-RAG failure: the system
+answers questions **using documents the asker cannot open**. Worse than an
+ordinary leak, because the document never appears in the response — only its
+contents, synthesised into prose. There is nothing for an access review to
+catch.
+
+### Scope: this layer authorizes, it does not authenticate
+
+Three concerns, and only one of them belongs here:
+
+| Layer | Question | Owner |
+|---|---|---|
+| Perimeter | Who may reach the service? | The edge — a BFF with OAuth2/PKCE, or an identity-aware proxy |
+| **Data authorization** | **Which documents may *this identity* retrieve?** | **This platform — it cannot be delegated** |
+| Action governance | What may the agent do once running? | The [agent contract](security.md) |
+
+The middle row is the one that cannot move outward: **the ACL filter has to be
+inside the query.** A gateway that authenticates perfectly still cannot stop a
+vector store returning a chunk the caller should not see, because only this
+service knows what is indexed and what labels it carries.
+
+So the platform issues no tokens and runs no login flow. It **consumes a
+verified identity** and filters on it.
+
+**How identity arrives matters.** Trusted headers from a proxy are the easy
+version and mean anything that can reach the port may impersonate anyone. A
+**signed assertion the service verifies** (a JWT with group claims) costs
+little more and removes the need to trust the network path.
+
+### Labels are captured, never inferred
+
+Access labels come from the source system — the ACL the document already has
+in Drive, SharePoint, or object storage — copied onto each chunk at ingest.
+
+**Never inferred from content.** A model guessing sensitivity is a guess, and
+this is the one place in the platform where a guess is unacceptable. It is the
+same rule as the facts layer's *no quote, no fact*: if it cannot be
+established, it is not asserted.
+
+### Enforcement is a pre-filter, never a post-filter
+
+Retrieving top-k and then dropping unauthorized chunks breaks two things: the
+caller silently receives less evidence with no signal that anything was
+withheld, and existence is often still inferable. The filter belongs in the
+query.
+
+The mechanism already exists and is proven here — payload pre-filtering is
+what the entity filter used. That was tried and dropped as quality-neutral;
+this is not a quality optimization, it is a correctness requirement.
+
+### The hard part: four evidence paths, not one
+
+Every path that can produce evidence needs the same filter, and this
+architecture has four:
+
+1. **Vector retrieval** — a payload pre-filter on the query.
+2. **`query_documents`** — a SQL read over the facts table. Bypasses the
+   vector store entirely; needs the filter in its `WHERE` clause.
+3. **`corpus_overview`** — aggregates the *whole* corpus. A direct
+   enumeration leak: "which parties appear in more than one document" answers
+   a question about documents the caller cannot read.
+4. **The semantic cache** — keyed on query embedding, **not on identity**. One
+   caller asks, the answer is cached; a second caller with narrower access
+   asks something similar and gets a hit built from documents they cannot see.
+   This one leaks *across* users and looks like a performance feature.
+
+This is the same structural lesson as a retrieval metric going blind when a
+second evidence path appeared: **adding an evidence path silently re-opens
+every cross-cutting concern, and nothing reminds you.** Authorization,
+provenance and evaluation all have this shape.
+
+*Gate:* a document visible only to group A must be unreachable by a group-B
+caller through **all four paths** — including a cache-warm repeat of a
+question group A already asked. Anything less is a partial implementation
+that reads as a complete one.
+
+## Identity-aware access (the perimeter) — *designed, pattern borrowed*
 
 Authentication today is **a single shared API key** — timing-safe compared,
 auto-disabled when unset, and adequate for a small internal team. It cannot

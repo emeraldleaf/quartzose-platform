@@ -94,6 +94,37 @@ See the [roadmap](roadmap.md) for the gate this must clear. Open-source
 SDKs built on exactly these principles are emerging; build-vs-adopt follows
 the platform's standing rule — whichever candidate wins the eval.
 
+## The door, the room, and the shelves
+
+There are **three** concerns here, and the middle one is the easiest to lose:
+
+| | Question | Where it lives |
+|---|---|---|
+| **The door** | Who may reach the agent? | The edge — a BFF with OAuth2/PKCE, or an identity-aware proxy |
+| **The shelves** | Which documents may *this identity* retrieve? | **This platform. It cannot be delegated.** |
+| **The room** | What may the agent do once running? | The contract, gated at the tool call |
+
+Everything earlier in this document is *the room*. The section below is *the
+door*. The shelves are the one in between, and they are the one a perimeter
+product cannot solve for you: **the access filter has to be inside the
+query.** A gateway that authenticates flawlessly still cannot stop a vector
+store returning a chunk the caller should not see, because only the retrieval
+layer knows what is indexed and what labels it carries.
+
+Concretely, this platform today is all-or-nothing — one shared key, no
+identity in the request path, every indexed document visible to any caller.
+Against public filings that is harmless. Against a real document estate it is
+the classic enterprise-RAG leak: **answers built from documents the asker
+cannot open**, with nothing in the response for an access review to catch,
+because only the contents survive into the prose.
+
+The design, and its four-evidence-path gate, is in the
+[roadmap](roadmap.md#document-level-authorization--designed-and-the-gap-that-blocks-real-corpora).
+The rule worth carrying here: **labels are captured from the source system,
+never inferred from content.** A model guessing sensitivity is a guess — the
+same prohibition as *no quote, no fact*, applied where the cost of being
+wrong is disclosure rather than a NULL.
+
 ## The door and the room
 
 Everything above is about **the room** — what the agent may do once it is
