@@ -97,7 +97,8 @@ read, and every cell in the answer carries its evidence.
 Diagrams (PNG + editable Excalidraw source in [assets/](assets/)):
 [target architecture](assets/production-architecture.png) ·
 [extraction ladder](assets/ingestion-pipeline.png) ·
-[engineering method](assets/engineering-method.png)
+[engineering method](assets/engineering-method.png) ·
+[access-control layers](assets/three-layers-of-access.png)
 
 ## Status
 

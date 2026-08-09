@@ -61,6 +61,8 @@ breach, not a defense).
 
 ## Document-level authorization — *designed, and the gap that blocks real corpora*
 
+![Three layers of access control](../assets/three-layers-of-access.png)
+
 Today the platform is **all-or-nothing**: one shared API key, and no identity
 in the request path. Every document in the index is visible to anyone who can
 call the API.
