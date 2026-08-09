@@ -106,7 +106,9 @@ Quartzose is an active build. The core platform — hybrid retrieval, the mode
 dial, guardrails, evaluation harness, containerized deployment — is running
 today, and the **structured facts layer passed its gate and now ships on by
 default**: two of five pre-registered comparison cases win with no overlap
-across repeated runs, at 46% lower median latency.
+across repeated runs, at meaningfully lower latency (56.9s → 47.8s
+mean across 91 traces — an initial −46% claim from five medians was
+corrected once the per-stage breakdown was pulled).
 
 The remaining [roadmap](docs/roadmap.md) items — table-aware ingestion via
 vision-language extraction, the reasoning guardrail, a GPU serving profile —

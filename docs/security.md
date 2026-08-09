@@ -96,6 +96,8 @@ the platform's standing rule — whichever candidate wins the eval.
 
 ## The door, the room, and the shelves
 
+![Three layers of access control](../assets/three-layers-of-access.png)
+
 There are **three** concerns here, and the middle one is the easiest to lose:
 
 | | Question | Where it lives |

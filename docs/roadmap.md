@@ -17,9 +17,12 @@ from the generator), identical retrieval budget and reranker on both arms.
 
 Two of five cases win with **no overlap between arms across repeated runs**
 — both of them questions answerable from a populated column. Pooled judge
-mean 3.11 → 3.79; **median latency 88.9s → 47.9s**, which inverts the
-earlier "agentic costs 2× latency" result, because a table read replaced a
-vector sweep. The other three cases sit inside judge noise and are recorded
+mean 3.11 → 3.79; **mean latency 56.9s → 47.8s across 91 traces**, which
+softens but does not reverse the earlier "agentic costs 2x latency" result,
+because a table read replaced a vector sweep. (An initial −46% figure taken
+from five medians was **corrected** — a per-stage breakdown showed the gap
+was roughly half that, and that reranking was 22% of the cost while
+LLM-based grading was 36%.) The other three cases sit inside judge noise and are recorded
 as unresolved rather than dressed up as ties.
 
 Two findings worth more than the verdict. A single-run win/loss record was
